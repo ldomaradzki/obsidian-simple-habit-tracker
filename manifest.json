@@ -1,0 +1,10 @@
+{
+	"id": "simple-habit-tracker",
+	"name": "Simple Habit Tracker",
+	"version": "1.0.0",
+	"minAppVersion": "0.15.0",
+	"description": "Track habits with interactive weekly and monthly grids in code blocks.",
+	"author": "ldomaradzki",
+	"authorUrl": "https://github.com/ldomaradzki",
+	"isDesktopOnly": false
+}
