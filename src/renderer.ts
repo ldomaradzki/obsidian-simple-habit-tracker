@@ -1,10 +1,9 @@
-import { MarkdownPostProcessorContext, MarkdownView } from 'obsidian';
+import { MarkdownPostProcessorContext } from 'obsidian';
 import type HabitTrackerPlugin from './main';
 import {
 	TrackerData,
 	getWeekDates,
 	getMonthDates,
-	getDayName,
 	getDayNumber,
 	serializeTrackerBlock
 } from './parser';
@@ -262,23 +261,32 @@ async function toggleDate(
 	// Generate new content
 	const newContent = serializeTrackerBlock(data);
 
-	// Find and update the source file
+	// Find the file
 	const filePath = ctx.sourcePath;
-	const file = plugin.app.vault.getAbstractFileByPath(filePath);
-	if (!file || !('extension' in file)) return;
+	const abstractFile = plugin.app.vault.getAbstractFileByPath(filePath);
+	if (!abstractFile || !('extension' in abstractFile)) return;
+	const file = abstractFile as import('obsidian').TFile;
+
+	// Get section info before modification
+	const sectionInfo = ctx.getSectionInfo(containerEl);
+	if (!sectionInfo) return;
 
 	// Save scroll position before modification
 	const scrollContainer = containerEl.closest('.markdown-preview-view, .markdown-reading-view, .cm-scroller');
 	const scrollTop = scrollContainer?.scrollTop ?? 0;
 
-	const view = plugin.app.workspace.getActiveViewOfType(MarkdownView);
-	if (!view || view.file?.path !== filePath) {
-		// File not currently open in editor, modify via vault API
-		await updateFileContent(plugin, filePath, containerEl, ctx, newContent);
-	} else {
-		// File is open, use editor for better UX
-		await updateEditorContent(view, containerEl, ctx, newContent);
-	}
+	// Use vault.process() for atomic file updates
+	await plugin.app.vault.process(file, (fileContent) => {
+		const lines = fileContent.split('\n');
+		const startLine = sectionInfo.lineStart;
+		const endLine = sectionInfo.lineEnd;
+
+		// Replace the code block content (keeping the ``` markers)
+		const beforeBlock = lines.slice(0, startLine + 1).join('\n'); // includes ```tracker
+		const afterBlock = lines.slice(endLine).join('\n'); // includes closing ```
+
+		return beforeBlock + '\n' + newContent + '\n' + afterBlock;
+	});
 
 	// Restore scroll position after a short delay (allow re-render)
 	if (scrollContainer) {
@@ -286,53 +294,6 @@ async function toggleDate(
 			scrollContainer.scrollTop = scrollTop;
 		});
 	}
-}
-
-async function updateFileContent(
-	plugin: HabitTrackerPlugin,
-	filePath: string,
-	containerEl: HTMLElement,
-	ctx: MarkdownPostProcessorContext,
-	newContent: string
-): Promise<void> {
-	const file = plugin.app.vault.getAbstractFileByPath(filePath);
-	if (!file || !('extension' in file)) return;
-
-	const fileContent = await plugin.app.vault.read(file as any);
-	const sectionInfo = ctx.getSectionInfo(containerEl);
-
-	if (!sectionInfo) return;
-
-	const lines = fileContent.split('\n');
-	const startLine = sectionInfo.lineStart;
-	const endLine = sectionInfo.lineEnd;
-
-	// Replace the code block content (keeping the ``` markers)
-	const beforeBlock = lines.slice(0, startLine + 1).join('\n'); // includes ```tracker
-	const afterBlock = lines.slice(endLine).join('\n'); // includes closing ```
-
-	const updatedContent = beforeBlock + '\n' + newContent + '\n' + afterBlock;
-	await plugin.app.vault.modify(file as any, updatedContent);
-}
-
-async function updateEditorContent(
-	view: MarkdownView,
-	containerEl: HTMLElement,
-	ctx: MarkdownPostProcessorContext,
-	newContent: string
-): Promise<void> {
-	const editor = view.editor;
-	const sectionInfo = ctx.getSectionInfo(containerEl);
-
-	if (!sectionInfo) return;
-
-	const startLine = sectionInfo.lineStart + 1; // Skip ```tracker line
-	const endLine = sectionInfo.lineEnd - 1; // Skip closing ``` line
-
-	const startPos = { line: startLine, ch: 0 };
-	const endPos = { line: endLine, ch: editor.getLine(endLine).length };
-
-	editor.replaceRange(newContent, startPos, endPos);
 }
 
 export function renderError(container: HTMLElement, error: string): void {
